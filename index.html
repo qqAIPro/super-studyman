@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>DOREI HUB - GRAMMAR EDITION</title>
+    <style>
+        body { background: #fdfdfd; color: #333; font-family: sans-serif; margin: 0; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+        header { width: 100%; padding: 15px 0; text-align: center; background: #fff; border-bottom: 2px solid #00d2ff; position: relative; }
+        #score-display { font-size: 45px; font-weight: 900; color: #00d2ff; }
+        
+        #combo-container { position: absolute; right: 20px; top: 15px; text-align: center; }
+        #combo-count { font-size: 32px; font-weight: 900; color: #ff6b6b; display: none; animation: bounce 0.3s; }
+        @keyframes bounce { 0%{scale:1.5;} 100%{scale:1;} }
+        #combo-label { font-size: 12px; color: #ff6b6b; font-weight: bold; }
+
+        .timer-unit { margin: 15px 0; padding: 10px; background: #fff; border-radius: 20px; box-shadow: 0 5px 15px rgba(255,107,107,0.1); text-align: center; width: 220px; border: 3px solid #ff6b6b; }
+        #timer-display { font-size: 35px; font-weight: bold; color: #ff6b6b; font-family: monospace; }
+
+        .quiz-container { width: 90%; max-width: 600px; background: #fff; padding: 25px; border-radius: 25px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); margin-bottom: 40px; }
+        .mode-selector, .level-selector { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 15px 0; }
+        
+        .btn { border: 2px solid #00d2ff; background: #fff; color: #00d2ff; padding: 12px 5px; border-radius: 12px; cursor: pointer; font-weight: bold; }
+        .btn.active { background: #00d2ff; color: #fff; }
+        .btn-review { grid-column: span 3; background: #fff0f3 !important; border-color: #ff6b6b !important; color: #ff6b6b !important; }
+
+        #quiz-screen { display: none; text-align: center; }
+        .question-box { background: #fcfcfc; padding: 30px; border-radius: 20px; margin-bottom: 20px; border: 2px solid #eee; border-top: 8px solid #00d2ff; }
+        .question { font-size: 42px; font-weight: 800; }
+        .hint-text { font-size: 18px; color: #ff6b6b; font-weight: bold; margin-bottom: 10px; height: 25px; }
+        
+        #input-area { margin-top: 20px; display: none; }
+        #answer-input { width: 90%; padding: 15px; font-size: 26px; border: 3px solid #eee; border-radius: 12px; text-align: center; outline: none; }
+        #answer-input:focus { border-color: #00d2ff; }
+        
+        .options { display: grid; gap: 10px; }
+        .option-btn { width: 100%; padding: 16px; border: 2px solid #f0f0f0; border-radius: 12px; background: #fff; cursor: pointer; font-size: 19px; font-weight: bold; }
+
+        #feedback { position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 150px; pointer-events: none; opacity: 0; z-index: 1000; }
+        .active-fb { animation: pop 0.4s ease-out; }
+        @keyframes pop { 0%{opacity:0; scale:0.3;} 50%{opacity:1; scale:1.1;} 100%{opacity:0; scale:0;} }
+    </style>
+</head>
+<body onload="initApp()">
+
+<header>
+    <div id="score-display">0 / 5</div>
+    <div id="combo-container">
+        <div id="combo-count">0</div>
+        <div id="combo-label">COMBO</div>
+    </div>
+</header>
+
+<div class="timer-unit">
+    <span id="timer-display">25:00</span>
+</div>
+
+<div class="quiz-container">
+    <div id="setup-screen">
+        <h3 style="text-align:center;">モード</h3>
+        <div class="mode-selector">
+            <button class="btn active" id="mode-mean" onclick="setMode('mean')">意味</button>
+            <button class="btn" id="mode-spell" onclick="setMode('spell')">スペル</button>
+            <button class="btn" id="mode-type" onclick="setMode('type')">文字打ち</button>
+        </div>
+        <h3 style="text-align:center;">コース (5問)</h3>
+        <div class="level-selector">
+            <button class="btn btn-review" id="review-btn" onclick="startQuiz('review')">🔥 苦手克服 (0)</button>
+            <button class="btn" onclick="startQuiz('中1')">中1</button>
+            <button class="btn" onclick="startQuiz('中2')">中2</button>
+            <button class="btn" onclick="startQuiz('中3')">中3</button>
+            <button class="btn" onclick="startQuiz('高1')">高1</button>
+            <button class="btn" onclick="startQuiz('高2')">高2</button>
+            <button class="btn" onclick="startQuiz('高3')">高3</button>
+        </div>
+    </div>
+
+    <div id="quiz-screen">
+        <div class="question-box">
+            <div id="type-tag" class="hint-text"></div>
+            <div class="question" id="questionText"></div>
+            <div id="input-area"><input type="text" id="answer-input" placeholder="変化に注意して入力..." autocomplete="off"></div>
+        </div>
+        <div class="options" id="optionsContainer"></div>
+    </div>
+</div>
+
+<div id="feedback">⭕</div>
+
+<script>
+    const webhookURL = "https://discordapp.com/api/webhooks/1474749013269024942/czlfh0v-jJZ2ZA35-Tdc4UMlFWJ9MiOfA4zrL5Dv5CgQw6S0x3ovCJEFFDj5iSu8tqmf";
+
+    const DB = {
+        "中1": [{w:"play",m:"遊ぶ",v:"played",g:"playing"},{w:"study",m:"勉強する",v:"studied",g:"studying"},{w:"walk",m:"歩く",v:"walked",g:"walking"},{w:"stop",m:"止まる",v:"stopped",g:"stopping"}],
+        "中2": [{w:"run",m:"走る",v:"ran",g:"running"},{w:"eat",m:"食べる",v:"ate",g:"eating"},{w:"make",m:"作る",v:"made",g:"making"},{w:"write",m:"書く",v:"wrote",g:"writing"}],
+        "中3": [{w:"find",m:"見つける",v:"found",g:"finding"},{w:"break",m:"壊す",v:"broke",g:"breaking"},{w:"speak",m:"話す",v:"spoke",g:"speaking"}],
+        "高1": [{w:"actually",m:"実際に"},{w:"however",m:"しかしながら"},{w:"abroad",m:"外国で"}],
+        "高2": [{w:"invade",m:"侵略する",v:"invaded",g:"invading"},{w:"explode",m:"爆発する",v:"exploded",g:"exploding"}],
+        "高3": [{w:"depart",m:"出発する",v:"departed",g:"departing"},{w:"surface",m:"表面"}]
+    };
+
+    let quizMode = 'mean', quizPool = [], currentIdx = 0, corrects = 0, currentAnswer = "";
+    let combo = 0, timerId = null, timeLeft = 1500;
+    let wrongWords = JSON.parse(localStorage.getItem('wrongWords') || '[]');
+
+    function initApp() {
+        document.getElementById('review-btn').innerText = `🔥 苦手克服 (${wrongWords.length})`;
+    }
+
+    function setMode(m) {
+        quizMode = m;
+        ['mean', 'spell', 'type'].forEach(mode => document.getElementById('mode-'+mode).classList.toggle('active', quizMode === mode));
+    }
+
+    function startQuiz(lv) {
+        if (!timerId) {
+            timerId = setInterval(() => {
+                timeLeft--;
+                let m = Math.floor(timeLeft/60), s = timeLeft%60;
+                document.getElementById('timer-display').innerText = `${m}:${s<10?'0':''}${s}`;
+            }, 1000);
+        }
+        if (lv === 'review') {
+            if (wrongWords.length === 0) { alert("苦手な単語はないぜ！完璧だな。"); return; }
+            quizPool = [...wrongWords].sort(() => Math.random() - 0.5).slice(0, 5);
+        } else {
+            quizPool = [...DB[lv]].sort(() => Math.random() - 0.5).slice(0, 5);
+        }
+        currentIdx = 0; corrects = 0; combo = 0;
+        updateScore();
+        document.getElementById('setup-screen').style.display = "none";
+        document.getElementById('quiz-screen').style.display = "block";
+        next();
+    }
+
+    function next() {
+        if (currentIdx >= quizPool.length) { finishQuiz(); return; }
+        const item = quizPool[currentIdx];
+        const rand = Math.random();
+        let q = "", a = "", tag = "";
+
+        // 動詞の変化形ロジック
+        if (item.v && rand > 0.6) {
+            tag = "【過去形】";
+            q = (quizMode === 'mean') ? item.v : item.m + "(過去)";
+            a = (quizMode === 'mean') ? item.m + "(過去)" : item.v;
+        } else if (item.g && rand > 0.3) {
+            tag = "【進行形】";
+            q = (quizMode === 'mean') ? item.g : item.m + "(〜している)";
+            a = (quizMode === 'mean') ? item.m + "(〜している)" : item.g;
+        } else {
+            tag = "【基本】";
+            q = (quizMode === 'mean') ? item.w : item.m;
+            a = (quizMode === 'mean') ? item.m : item.w;
+        }
+
+        currentAnswer = a;
+        document.getElementById('questionText').innerText = q;
+        document.getElementById('type-tag').innerText = tag;
+
+        const inputArea = document.getElementById('input-area');
+        const optCont = document.getElementById('optionsContainer');
+
+        if (quizMode === 'type') {
+            inputArea.style.display = "block"; optCont.style.display = "none";
+            const f = document.getElementById('answer-input'); f.value = ""; f.focus();
+        } else {
+            inputArea.style.display = "none"; optCont.style.display = "grid";
+            showOptions(currentAnswer);
+        }
+    }
+
+    function showOptions(correct) {
+        const container = document.getElementById('optionsContainer');
+        container.innerHTML = "";
+        let opts = [correct];
+        let all = Object.values(DB).flat().map(i => quizMode === 'mean' ? i.m : i.w);
+        while(opts.length < 4) {
+            let w = all[Math.floor(Math.random() * all.length)];
+            if (!opts.includes(w)) opts.push(w);
+        }
+        opts.sort(() => Math.random() - 0.5).forEach(o => {
+            const btn = document.createElement('button');
+            btn.className = "option-btn"; btn.innerText = o;
+            btn.onclick = () => check(o === correct);
+            container.appendChild(btn);
+        });
+    }
+
+    function check(isCorrect) {
+        if (isCorrect) {
+            corrects++; combo++; showFB("⭕");
+            const currentItem = quizPool[currentIdx];
+            wrongWords = wrongWords.filter(w => w.w !== currentItem.w);
+        } else {
+            combo = 0; showFB("❌");
+            const currentItem = quizPool[currentIdx];
+            if (!wrongWords.some(w => w.w === currentItem.w)) wrongWords.push(currentItem);
+        }
+        localStorage.setItem('wrongWords', JSON.stringify(wrongWords));
+        updateCombo(); currentIdx++; updateScore(); next();
+    }
+
+    function updateScore() { document.getElementById('score-display').innerText = `${corrects} / 5`; }
+    function updateCombo() {
+        const c = document.getElementById('combo-count');
+        if (combo > 1) { c.innerText = combo; c.style.display = "block"; } else { c.style.display = "none"; }
+    }
+    function showFB(m) { const fb = document.getElementById('feedback'); fb.innerText = m; fb.className = "active-fb"; setTimeout(()=>fb.className="",400); }
+    
+    document.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter' && quizMode === 'type' && document.getElementById('quiz-screen').style.display === "block") {
+            check(document.getElementById('answer-input').value.trim().toLowerCase() === currentAnswer.toLowerCase());
+        }
+    });
+
+    async function finishQuiz() {
+        await fetch(webhookURL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: `✅ 結果: ${corrects}/5, コンボ: ${combo}` }) });
+        alert(`終了！正解数: ${corrects}/5`);
+        location.reload();
+    }
+</script>
+</body>
+</html>
